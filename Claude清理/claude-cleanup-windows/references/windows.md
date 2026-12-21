@@ -1,40 +1,48 @@
-# Windows 布局、边界与验证
+# Windows 路径与恢复
 
-## 支持路径
+## 确定本次配置
 
-- Claude Code：默认 %USERPROFILE%\.claude；CLAUDE_CONFIG_DIR 非空时使用实际目录。
-- 身份文件：%USERPROFILE%\.claude.json，以及存在时配置目录内的 .claude.json。内部 .claude.json.backup.* 只在明确选择本地标识轮换时同步。
-- 已存储 CLI 登录：默认配置目录内 .credentials.json；CLAUDE_SECURESTORAGE_CONFIG_DIR 若存在也纳入显式审计。后者的版本行为可能变化，因此只处理真实存在、位于用户目录内的同名文件，不能推断其他凭据库位置。
-- CLI 缓存：cache、stats-cache.json、telemetry、usage-data、usage.jsonl、usage.with-fix.jsonl；%LOCALAPPDATA%\claude-cli-nodejs\Cache。
-- Desktop 候选布局：%APPDATA%\Claude；%LOCALAPPDATA%\Claude-Data；%LOCALAPPDATA%\Claude；以及 %LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude。安装方式和版本会改变布局，候选路径不是存在保证，也不是清理整个根目录的许可。
-- Desktop 只清实际存在的明确缓存/日志子路径：Cache、Code Cache、GPUCache、DawnCache、logs、Crashpad\reports。不会移走整个 Packages 容器、LocalCache、Desktop 用户数据或 Cowork 会话。
+| 数据 | 位置及处理范围 |
+| --- | --- |
+| Claude Code | 默认 `%USERPROFILE%\.claude`。若设置了 `CLAUDE_CONFIG_DIR`，使用该绝对路径。只读取当前进程的环境变量。 |
+| 本地身份 | 默认检查 `%USERPROFILE%\.claude.json` 及配置目录内的 `.claude.json`。若使用独立配置目录，仅检查该目录内的文件，避免改写默认用户配置。 |
+| CLI 内部备份 | 配置目录内 `backups\.claude.json.backup.*`。仅轮换时同步已有字段。缺少主文件时不单独改写备份。 |
+| 已存储的登录 | 配置目录的 `.credentials.json`。若设置 `CLAUDE_SECURESTORAGE_CONFIG_DIR`，本脚本只检查指定目录的同名文件。优先通过应用的登录与退出功能管理会话。 |
+| CLI 默认清单 | 配置目录内 `cache`、`stats-cache.json`、`telemetry`、`usage.jsonl`、`usage.with-fix.jsonl` 和 `%LOCALAPPDATA%\claude-cli-nodejs\Cache`。 |
+| Desktop 候选目录 | `%APPDATA%\Claude`、`%LOCALAPPDATA%\Claude-Data`、`%LOCALAPPDATA%\Claude`，以及下方两个商店包的 `LocalCache\Roaming\Claude`。 |
+| Desktop 默认清单 | 各候选目录内存在的 `Cache`、`Code Cache`、`GPUCache`、`DawnCache`、`logs`、`Crashpad\reports`。不移动整个桌面端目录。 |
 
-用户目录外配置、UNC/重定向路径、junction/reparse point 一律停止，需另行审计；本版本不跨用户、不用管理员身份扫全盘。审计也不跟随这些链接。
+脚本仅匹配以下两个商店包路径。其他包名不作猜测。
 
-## 备份/隔离
+```text
+%LOCALAPPDATA%\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\Claude
+%LOCALAPPDATA%\Packages\AnthropicPBC.Claude_fnn82j28hfe8t\LocalCache\Roaming\Claude
+```
 
-%USERPROFILE%\ClaudeCleanupBackups\Windows\batch-时间戳 下：
+路径依据可查阅 [Claude Code 设置](https://code.claude.com/docs/en/settings)、[凭据管理](https://code.claude.com/docs/en/authentication) 和 [配置目录环境变量](https://code.claude.com/docs/en/env-vars)。商店包路径和账号缓存键是本脚本的匹配范围，版本不同可能找不到。遇到用户目录外路径、UNC、链接、目录联接或其他重解析点时停止。备份树内的链接也可能阻止清理。
 
-- backup：完整 CLI 配置与身份文件、本次 CLI 根目录外目标副本；SHA-256 校验。
-- json-before：本次结构化变更的原始文件。
-- quarantine：移入的缓存/日志/可选凭据；不是系统回收站。
-- manifest.json：原始位置、哈希、操作状态和原时区。备份及清单可能含敏感数据，Windows ACL 仅给当前用户继承权限，不上传或转发。
+## 可选修改
 
-确认前不写盘；确认后如磁盘不足、复制/哈希/ACL/文件占用失败，立即停止。脚本不会自动结束 Claude 进程。恢复有冲突时不覆盖，避免删除重新登录或新产生的会话。
+- 身份轮换只更新已存在的 ID，并按脚本的 `ACCOUNT_CACHE` 集合移除已知顶层键。保留其他键，如 MCP 和项目设置。完整备份含原始内容。此操作不改变硬件或服务器数据。
+- 精简模式只设置或移除 `settings.json` 中的 `env.CLAUDE_CODE_SIMPLE`，保留其他环境变量及遥测选项。
+- 时区选项使用 Windows 的 `tzutil`，目标值为 `Taipei Standard Time`。原时区记录在清单里。权限不足会停止。
 
-## 与 macOS 版本的差异
+## 批次与恢复
 
-Windows 没有删除 macOS Keychain 的对应步骤；本版本只隔离明确的 CLI 凭据文件。Desktop 正常退出登录或卸载需要走应用/Windows 设置。MSIX 卸载可能删除包内持久数据，因此不能把 Remove-AppxPackage 当作等同于移动 macOS .app 的操作；若用户明确要求卸载，先单独识别安装包、备份相关持久数据，再使用系统流程，不直接改 WindowsApps。
+在 `%USERPROFILE%\ClaudeCleanupBackups\Windows\batch-时间戳` 下，`backup` 保存 CLI 配置树、身份配置和额外目标副本，`json-before` 保存修改前的 JSON，`quarantine` 存放隔离项。脚本用 `icacls` 限制批次目录的访问权限。备份未加密，且可能包含聊天、密钥和令牌。
 
-时区使用 tzutil /g 与 tzutil /s "Taipei Standard Time"。本地标识重置不能保证账号、设备关联或平台判断发生变化。CLAUDE_CODE_SIMPLE 的实际产品行为以所安装版本为准，本脚本只控制该配置键。
+`manifest.json` 的 `state` 记录进度。
 
-## 权威来源（制作时核对）
+| 状态 | 含义与处理 |
+| --- | --- |
+| backed-up | 已有备份清单，尚未记录完成。核对后可尝试恢复。 |
+| partial | 清理中断。保留批次，可用同一批次恢复。 |
+| complete | 清理完成。需要撤销时按技能入口执行恢复。 |
+| restoring | 恢复尚未完成。解除占用后重新预览剩余内容，在对话中确认后继续。已还原的条目会重新校验。 |
+| restored | 已恢复，无须重复运行。 |
 
-- [Claude Code 设置路径](https://code.claude.com/docs/en/settings)：Windows .claude、CLAUDE_CONFIG_DIR、独立 .claude.json。
-- [Claude Code 凭据](https://code.claude.com/docs/en/authentication)：Windows .credentials.json、配置目录和登录/退出管理。
-- [Microsoft 时区表](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/default-time-zones)：Taipei Standard Time。
-- [Remove-AppxPackage](https://learn.microsoft.com/en-us/powershell/module/appx/remove-appxpackage)：Windows 包卸载与数据保留参数，不套用 macOS 应用路径。
+恢复按原始路径及文件内容校验。新生成的同名缓存或重新登录后生成的凭据会触发冲突保护。若清单缺失、哈希不符或发生无法判定的中断，保留副本，人工核对后再决定。不要把完整配置树直接覆盖到当前目录。
 
-## 验证范围
+## 维护者测试
 
-隔离目录测试覆盖备份哈希、保护文件、可恢复隔离、取消不写盘、遥测继承、凭据可选、进程/TTY 限制、符号链接拒绝和冲突恢复。当前制作环境为 macOS；没有在 Windows 实机测试 CIM、ACL、junction 原生属性和 tzutil，实际清理前必须在目标 Windows 先运行只读审计。本版本没有宣称 Windows 端到端清理已验证。
+在技能根目录运行 `py -3 -B -m unittest discover -s tests -v`。测试创建临时样本，模拟交互与时区切换，不对实际 Claude 目录执行清理。Windows 专项检查在其他系统会跳过。正式操作前在目标 Windows 对话中先预览。

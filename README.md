@@ -13,7 +13,7 @@ Clash Verge 网络配置与 Claude 本机清理的安装流程和配套文件。
 | [ai-install-kit.zip](https://github.com/Aidongo/ai-install-kit/releases/latest/download/ai-install-kit.zip) | 完整教程包：环境配置流程 + 白名单脚本 + Claude 清理 Skill |
 | [clash-whitelist.js](https://github.com/Aidongo/ai-install-kit/releases/latest/download/clash-whitelist.js) | 白名单脚本（1.3） |
 | [claude-cleanup.zip](https://github.com/Aidongo/ai-install-kit/releases/latest/download/claude-cleanup.zip) | Claude 清理 Skill，Mac（第 3 章） |
-| [claude-cleanup-windows.zip](https://github.com/Aidongo/ai-install-kit/releases/latest/download/claude-cleanup-windows.zip) | Claude 清理 Skill，Windows（第 3 章） |
+| [claude-cleanup-windows.zip](https://github.com/Aidongo/ai-install-kit/releases/latest/download/claude-cleanup-windows.zip) | Claude 清理 Skill，Windows 对话确认版（第 3 章） |
 
 历史版本见 [Releases](https://github.com/Aidongo/ai-install-kit/releases)，每个版本附 `SHA256SUMS.txt`。
 
@@ -116,19 +116,22 @@ Clash Verge 网络配置与 Claude 本机清理的安装流程和配套文件。
 
 ### 第 3 章 Claude 环境清理
 
-装 Claude 前，由 Codex 执行。电脑从没装过 Claude Code / Claude Desktop 时跳过本章。
+从未安装 Claude Code 和 Claude Desktop 的电脑可以跳过本章。
 
-1. 退出 Claude Code 和 Claude Desktop。
-2. 下载 Claude 清理 Skill（Mac [claude-cleanup.zip](https://github.com/Aidongo/ai-install-kit/releases/latest/download/claude-cleanup.zip)，Windows [claude-cleanup-windows.zip](https://github.com/Aidongo/ai-install-kit/releases/latest/download/claude-cleanup-windows.zip)），拖进 Codex 对话框，发送：
+1. 保存工作，正常退出 Claude Code 和 Claude Desktop。
+2. Mac 用 [claude-cleanup.zip](https://github.com/Aidongo/ai-install-kit/releases/latest/download/claude-cleanup.zip)，Windows 用 [claude-cleanup-windows.zip](https://github.com/Aidongo/ai-install-kit/releases/latest/download/claude-cleanup-windows.zip)。把对应的 ZIP 拖进 Codex 对话框，发送下面这段话。
 
-> 解压这个 skill，按里面的 SKILL.md 清理本机的 Claude 数据。先只读审计，说明会清什么、不清什么，等我确认再执行。
+> 请解压这个 Skill，按 SKILL.md 先做只读检查。用表格列出发现了什么、准备怎么处理、会有什么影响、哪些数据会保留。只预览缓存和日志，先别改动。Windows 上等我在这个对话里确认后再备份、执行，并告诉我结果和恢复方法。
 
-3. Codex 审计后会列出清理范围。不确定的选项一律选否（只清缓存和日志）。
-4. 最终确认需要在真实终端里输入 `CONFIRM`：Codex 给出命令后，在「终端」/ PowerShell 里运行，看完清单再输入。
-5. 记下结束时显示的备份路径。
+3. **Windows** 在对话里核对清单，回复「按清单执行」「只清桌面端缓存」或「取消」。调整范围后，等 Codex 列出新清单再确认。
+4. **Mac** 按 Mac 版 Skill 的提示核对最终清单，在终端输入 `CONFIRM`。
+5. 清理后记下备份位置。Windows 需要撤销时，在原对话中说「恢复刚才那次清理」，核对批次和内容后回复「按清单恢复」。遇到同名新文件时先停下，避免覆盖。
 
-- 清理前会先完整备份；移走的文件进废纸篓或隔离目录，不会永久删除。会话、项目、Skills、MCP 和设置不动。
-- Codex 提示缺少 Python 时：Mac 按弹窗安装「命令行开发者工具」；Windows 从 [python.org](https://www.python.org/downloads/) 安装 3.10 及以上版本。
+Windows 会先备份并校验 Claude Code 配置、身份文件及本次其他目标，再把选中的缓存和日志移入本机隔离目录。备份与隔离会占用磁盘，备份可能含有登录凭据，请勿转发。
+
+默认保留聊天、项目、Skills、插件、MCP 和登录状态。更换本地标识、移走登录凭据、修改精简模式或系统时区都要单独提出，并在清单里核对。
+
+Windows 需要 Python 3.10 或更高版本。若 Codex 提示缺少 Python，可从 [python.org](https://www.python.org/downloads/) 安装。Mac 按系统提示安装命令行开发者工具。
 
 ## 仓库结构
 

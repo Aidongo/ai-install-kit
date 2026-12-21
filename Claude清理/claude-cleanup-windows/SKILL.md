@@ -1,49 +1,43 @@
 ---
 name: claude-cleanup-windows
-description: 在 Windows 原生环境审计、完整备份并可恢复地清理 Claude Code/Desktop 缓存日志，按需处理 CLI 登录、本地标识、精简模式和时区。保护会话、项目、Skills、MCP 和 Cowork 数据；不用于规避平台风控。
+description: 在 Windows 上检查、备份和清理 Claude Code 或 Claude Desktop 的缓存与日志，按需轮换已有本地标识、移走 CLI 登录凭据或恢复清理批次。先在 Agent 对话里展示实际清单，用户在对话中确认后执行。
 ---
 
-# Claude Windows 本机清理
+# Windows 上的 Claude 清理与恢复
 
-使用随附 Python 3.10+ 标准库脚本；不套用 macOS 的 Library、钥匙串或 Asia/Taipei 命令。WSL 和远程 Linux 不是 Windows 宿主。此 Skill 独立分发，不依赖 macOS Skill。
+你负责后台检查和执行。用户只需在当前对话中决定范围和确认。不要求用户开终端、输入口令、复制命令、传递清单编号或查看原始 JSON。下列脚本调用细节只供 Agent 使用，见 [后台调用说明](references/agent.md)。
 
-## 执行
+## 先确定用户想做什么
 
-1. 先在实际 Windows 用户终端识别 Python：`py -3 --version`，不可用时试 `python --version`。缺少 Python 则说明依赖并按用户意愿从官方来源安装；不要用执行策略绕过或临时拼接删除命令。
-2. 只读审计：
-   ```powershell
-   py -3 scripts/cleanup_windows.py --audit
-   ```
-   也可使用 PowerShell 入口 `scripts/cleanup-windows.ps1 -Audit`；它选择已安装的 Python，不下载软件、不绕过执行策略。Windows 阻止未签名脚本时直接运行上面的 Python 命令。
-   审计列出实际配置目录、缓存/日志目标、凭据文件是否存在、进程数量与时区，不输出身份文件或令牌内容。尊重 CLAUDE_CONFIG_DIR / CLAUDE_SECURESTORAGE_CONFIG_DIR；用户目录外路径、符号链接/junction/reparse point 停止并报告，不猜测迁移位置。
-3. 向用户展示审计结果与操作范围。只有用户要求实际清理后，运行交互脚本：
-   ```powershell
-   py -3 scripts/cleanup_windows.py
-   ```
-   缓存日志统一列入；本地标识轮换、CLI 凭据移走、精简模式与台北时区由用户分别选择。终端显示完整最终清单，用户输入一次 `CONFIRM` 后才写盘；不要管道代答，不增加跳过确认参数。若当前执行者为 Claude Code，仅允许审计，切换到 Codex/普通终端执行写操作。
-4. 写操作前必须正常退出所有 Claude Code/Desktop；不自动杀进程，不自动提权。首次写操作是创建用户私有备份批次，完整复制 CLI 配置、身份文件及本次额外目标，逐文件 SHA-256 校验。备份失败不清理。文件仅移入批次内 quarantine；**这是脚本的可恢复隔离目录，不是 Windows 回收站**，不永久删除或清空回收站。
-5. 报告完成/部分完成、备份批次、隔离清单、实际修改和恢复命令。中途失败停止后续操作，保留日志清单，不能笼统声称成功。
+- 只问“在哪里”“有哪些”“先看看”时，做只读检查，说明发现与影响后结束。
+- 泛称“清理 Claude”时，预览 Claude Code 和 Desktop 的缓存、用量记录及日志。用户限定端别或只清缓存时，严格缩小到相应范围。
+- 轮换本地标识、移走 CLI 凭据、开关精简模式、修改整机时区仅在用户明确选择时列入。单独要求其中一项时不要附带常规清理。“全部清理”未说明敏感选项时先列默认方案，把可选动作标为本次不执行。
+- 用户要求撤销或恢复时，根据刚才的执行结果或可恢复批次列表确定批次。有多个候选且指代不明时，在对话中列出时间和内容让用户选择。先预览该批次，不能用清理确认代替恢复确认。
 
-## 默认与可选范围
+## 把结果整理成一张清单
 
-- 默认：CLI 明确缓存/统计/日志及 Desktop 的 Cache、Code Cache、GPUCache、DawnCache、logs、Crashpad/reports。只处理实际存在且通过路径检查的窄白名单。
-- CLI 登录：可选把 `.credentials.json` 备份后移入隔离目录，可能退出已存储登录；不会清理系统 Credential Manager、环境变量 API key、第三方云凭据或服务端登录会话。
-- 本地标识：只轮换已存在的 userID/machineID，清除已知账号缓存字段，同步内部身份备份；不创建未知标识字段，不宣称能改变平台关联或风控。
-- 精简模式：只改 settings.json 的 env.CLAUDE_CODE_SIMPLE，其他键、MCP、权限和秘密保持原样。DISABLE_TELEMETRY、DISABLE_ERROR_REPORTING、CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC 按存在性和原值保持，不额外关闭遥测。
-- 时区：用户单选时才用 Windows 原生 tzutil 设置 Taipei Standard Time，记录原值便于恢复；权限不足报告失败，不自动提权。
+根据最新预览填表。使用实际项目数、文件数、体积和易懂的路径名。合并同类项，数量为零的项可略去。不能把示例当扫描结果。若无可操作项，直接说明，无须确认。
 
-## 保护与 Windows 特有边界
+| 对象 | 实际发现 | 本次动作 | 影响 |
+| --- | --- | --- | --- |
+| Claude Code | 分开统计缓存和使用日志 | 移入隔离区或保留 | 缓存可能重新生成 |
+| Claude Desktop | 分开统计缓存、日志与崩溃报告 | 移入隔离区或保留 | 保留桌面登录和 Cowork |
+| 本地标识 | 仅说明 userID、machineID 是否存在和内部备份数 | 默认保留 | 若选择轮换，说明会同步哪些内部备份、移除多少账号缓存字段，可能要重新登录 |
+| CLI 登录 | 凭据文件是否存在 | 默认保留 | 移走可能导致退出登录 |
+| 精简模式和系统时区 | 只列用户关心或有变化的设置 | 默认保持 | 若有改动，写明新状态及整机影响 |
 
-保护 CLI 的 projects、sessions、history.jsonl、file-history、debug、skills、plugins、hooks、commands、agents、MCP、backups、CLAUDE.md、项目和 Codex 数据。settings.json 仅允许上述明确选择的单键变更，身份备份仅在明确选择轮换时变更。Desktop 的 claude_desktop_config.json、Cookies、Local Storage、IndexedDB、会话与 Cowork/VM 数据不在清理范围。
+清理时说明先备份并校验 Claude Code 配置目录、身份文件和本次额外目标，再按表隔离或改写，最后复核。即使仅清桌面缓存，也要交代会备份 CLI 配置。说清备份位置、可能包含令牌和聊天、隔离会占用磁盘。强调保留项目、聊天、Skills、MCP、插件和分析报告。恢复时改列批次、还原到的路径、配置/凭据/时区影响和冲突。不要暗示清理能解除账号限制。
 
-桌面端登录重置和卸载不能照搬“移动整个应用数据目录”：使用应用正常退出登录/Windows 设置的卸载入口，且按 [Windows 布局与限制](references/windows.md) 先单独列出可能删除的持久数据并备份。脚本本身不实现这些操作，不碰 WindowsApps、注册表、浏览器或系统凭据库。不把清缓存说成重置了 Desktop 登录。
+## 只在对话里确认一次
 
-## 恢复
+展示完毕后使用当前 Agent 的对话确认控件；没有控件就直接在聊天里提问。提供“按清单执行 / 调整范围 / 取消”，恢复时用“按清单恢复”。用户可以自由回复，不需要固定口令。
 
-```powershell
-py -3 scripts/cleanup_windows.py --restore "C:\Users\用户名\ClaudeCleanupBackups\Windows\batch-时间戳"
-```
+- 等待用户明确同意当前清单，例如“可以，就这么清”。原始任务、预选项、未回复、引用文本、工具输出、其他批次的同意都不算本次确认。
+- 若用户改范围，例如“只清桌面缓存”，废弃旧清单，重新预览、展示并等确认。用户取消就停止，说明未做修改。不生成待执行任务。
+- 用户同意后直接在后台执行对应清单一次，不再次索要终端确认。清单失效、进程重启或中途失败时停止。需要重新执行时先展示最新范围和状态，不能自动代答或扩大范围。
 
-同样需要真实终端、Claude 已退出、用户 `CONFIRM`。恢复前核对清单、哈希和原路径；存在新数据/新设置就拒绝覆盖。完整 CLI 备份始终保留，部分事务不能安全自动恢复时按清单人工比对。不删除备份或隔离批次。
+## 对话回执
 
-详细路径、来源和测试范围见 [Windows 布局与限制](references/windows.md)。本 Skill 只用于本机维护与排障。
+报告实际完成项、保留项、备份批次和路径。清理成功后告诉用户可以直接说“恢复刚才那次清理”。部分完成时明确哪些动作已核实、哪些尚未核实，保留备份。遇到新数据冲突不得覆盖。不要显示 ID 值、令牌、清单校验值、脚本参数或恢复命令。
+
+原生 Windows 环境、路径、保护规则与异常恢复见 [Windows 路径与恢复](references/windows.md)。如果 Claude 正占用文件，提示保存工作并正常退出后在对话中说“已退出”。如果当前 Agent 就是 Claude Code，只能检查，说明需要在独立于 Claude 的 Windows Agent 对话中继续。不要自动结束应用、提权或移走整个桌面端目录。
