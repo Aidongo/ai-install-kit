@@ -162,6 +162,133 @@ class Layout:
                 raise ValueError("清理目标互相嵌套，停止")
         return result
 
+    def reinstall_candidates(self):
+        """Use fixed per-user data paths. Never take arbitrary folders from the environment."""
+        if self.appdata != self.home / "AppData/Roaming" or self.local != self.home / "AppData/Local":
+            raise ValueError("AppData 已重定向，需单独核对，不能整目录重置")
+        default = self.home / ".claude"
+        # Overrides can refer to user documents. Require a dedicated Claude profile.
+        if self.config != default and (
+            self.config.parent != self.home
+            or not self.config.name.lower().startswith(".claude-")
+            or (
+                self.config.exists()
+                and not any(
+                    guard(self.config / name, self.home).is_file()
+                    for name in (".claude.json", ".credentials.json")
+                )
+            )
+        ):
+            raise ValueError("自定义配置目录无法确认为独立 Claude 用户目录，不移动该目录")
+        paths = {
+            "reset-cli": self.config,
+            "reset-node": self.local / "claude-cli-nodejs",
+            "reset-node-alt": self.home / ".cache/claude-cli-nodejs",
+        }
+        file_keys = set()
+        if self.config == default:
+            for key, name in (
+                ("reset-identity", ".claude.json"),
+                ("reset-legacy", ".claude.json.backup"),
+            ):
+                paths[key] = self.home / name
+                file_keys.add(key)
+        if self.storage != self.config:
+            if (
+                self.storage.parent != self.home
+                or not self.storage.name.lower().startswith(".claude-")
+                or (self.storage / ".git").exists()
+            ):
+                raise ValueError("独立凭据位置不属于可确认的 Claude 专用目录，已停止")
+            paths["reset-credentials"] = self.storage / ".credentials.json"
+            file_keys.add("reset-credentials")
+        # The legacy Local/Claude tree can also hold the app and its updater.
+        # Select only known data entries there, never the installation itself.
+        roots = [self.appdata / "Claude", self.appdata / "Claude-3p", self.local / "Claude-Data"]
+        mixed = [self.local / "Claude"]
+        for package in MSIX_PACKAGES:
+            cache = self.local / "Packages" / package / "LocalCache"
+            roots.extend(
+                (cache / "Roaming/Claude", cache / "Roaming/Claude-3p", cache / "Local/Claude-Data")
+            )
+            mixed.append(cache / "Local/Claude")
+        for root in roots:
+            key = "reset-desktop-" + root.relative_to(self.home).as_posix()
+            paths[key] = root
+        for root in mixed:
+            for name in (
+                "Cache",
+                "Code Cache",
+                "GPUCache",
+                "DawnCache",
+                "logs",
+                "Crashpad",
+                "Network",
+                "Local Storage",
+                "Session Storage",
+                "IndexedDB",
+                "Service Worker",
+                "WebStorage",
+                "blob_storage",
+                "databases",
+                "Partitions",
+                "shared_proto_db",
+                "Dictionaries",
+                "local-agent-mode-sessions",
+                "scratch-workspaces",
+                "vm_bundles",
+                "Cookies",
+                "Cookies-journal",
+                "Preferences",
+                "Local State",
+                "Secure Preferences",
+                "claude_desktop_config.json",
+                "config.json",
+                "TransportSecurity",
+                "SharedStorage",
+                "DIPS",
+                "DIPS-wal",
+                "Trust Tokens",
+                "Trust Tokens-journal",
+            ):
+                key = "reset-desktop-" + (root / name).relative_to(self.home).as_posix()
+                paths[key] = root / name
+                if name in (
+                    "Cookies",
+                    "Cookies-journal",
+                    "Preferences",
+                    "Local State",
+                    "Secure Preferences",
+                    "claude_desktop_config.json",
+                    "config.json",
+                    "TransportSecurity",
+                    "SharedStorage",
+                    "DIPS",
+                    "DIPS-wal",
+                    "Trust Tokens",
+                    "Trust Tokens-journal",
+                ):
+                    file_keys.add(key)
+        for key, path in paths.items():
+            guard(path, self.home)
+            if (
+                self.batches in (path, *path.parents)
+                or path in self.batches.parents
+                or path in (Path.cwd(), *Path.cwd().parents, *Path(__file__).absolute().parents)
+            ):
+                raise ValueError("重装目录与备份、脚本或当前工作目录重叠，请从独立位置预览")
+            if not path.exists():
+                continue
+            if key in file_keys:
+                if not path.is_file():
+                    raise ValueError("重装目标应为文件，已停止")
+            elif not path.is_dir() or (path / ".git").exists():
+                raise ValueError("重装目标类型异常或为 Git 仓库，已停止")
+        unique = set(paths.values())
+        if len(unique) != len(paths) or any(parent in unique for p in unique for parent in p.parents):
+            raise ValueError("重装目标重叠，已停止")
+        return paths
+
     def json_targets(self):
         values = [self.settings] + self.identities
         backups = self.config / "backups"
@@ -400,12 +527,13 @@ def secure_directory(path):
         path.chmod(0o700)  # Used only for isolated portable tests.
 
 
-def create_backup(layout, targets, changes, old_timezone):
+def create_backup(layout, targets, changes, old_timezone, *, reinstall=False):
     # Complete hash verification happens before any target is changed/moved.
-    sources = {"config": layout.config}
+    sources = {} if reinstall else {"config": layout.config}
     for path in [layout.config, *layout.identities, *targets.values(), *changes]:
         guard(path, layout.home)
-    sources.update({"identity-" + str(i): p for i, p in enumerate(layout.identities) if p.exists()})
+    if not reinstall:
+        sources.update({"identity-" + str(i): p for i, p in enumerate(layout.identities) if p.exists()})
     for i, p in enumerate(list(targets.values()) + list(changes)):
         if layout.config not in p.parents and p not in sources.values() and p.exists():
             sources["extra-" + str(i)] = p
@@ -413,6 +541,8 @@ def create_backup(layout, targets, changes, old_timezone):
     if not sources:
         raise ValueError("没有可备份的 Claude 数据，不执行空清理")
     inventories = {k: snapshot(p) for k, p in sources.items()}
+    if reinstall and (len(sources) != len(targets) or any(i is None for i in inventories.values())):
+        raise ValueError("备份目标变化，停止")
     size = sum(
         p.stat().st_size
         for src in sources.values()
@@ -436,6 +566,7 @@ def create_backup(layout, targets, changes, old_timezone):
                 raise RuntimeError("备份内容校验不一致，未清理")
         manifest = {
             "version": 1,
+            "mode": "reinstall" if reinstall else "maintenance",
             "state": "backed-up",
             "timezone_before": old_timezone,
             "timezone_changed": False,
@@ -468,7 +599,10 @@ def create_backup(layout, targets, changes, old_timezone):
                     "after": None,
                 }
             )
+        if reinstall:
+            manifest["profile"] = [str(layout.config), str(layout.storage)]
         manifest["backup_inventory"] = inventories
+        manifest["backup_paths"] = {key: str(path) for key, path in sources.items()}
         write_json(batch / "manifest.json", manifest)
         return batch, manifest
     except (OSError, RuntimeError, ValueError, TypeError, KeyboardInterrupt, subprocess.SubprocessError):
@@ -495,24 +629,38 @@ def fingerprints(paths):
     return {p: snapshot(p) for p in paths}
 
 
-def execute(layout, targets, changes, set_taipei, old_timezone, confirmed=None):
-    allowed = layout.candidates()
+def execute(layout, targets, changes, set_taipei, old_timezone, confirmed=None, *, reinstall=False):
+    allowed = layout.reinstall_candidates() if reinstall else layout.candidates()
+    if reinstall:
+        if changes or set_taipei or confirmed is None:
+            raise ValueError("整套重装不能附带其他操作")
+        if (
+            targets != {k: p for k, p in allowed.items() if p.exists()}
+            or not targets
+            or set(confirmed) != set(targets.values())
+        ):
+            raise ValueError("重装清单不完整或已变化，停止")
     if any(k not in allowed or p != allowed[k] for k, p in targets.items()):
         raise ValueError("目标不在窄白名单")
-    json_allowed = layout.json_targets()
+    json_allowed = [] if reinstall else layout.json_targets()
     if any(p not in json_allowed for p in changes):
         raise ValueError("JSON 修改目标不在白名单")
     if confirmed is not None and confirmed != fingerprints(confirmed):
         raise ValueError("清单生成后数据已变化，请重新审计")
-    settings_before = telemetry(read_json(layout.settings, {}))
-    config_existed = layout.config.exists()
-    protected_before = protected_snapshot(layout, list(targets.values()) + list(changes))
-    batch, manifest = create_backup(layout, targets, changes, old_timezone)
+    if not reinstall:
+        settings_before = telemetry(read_json(layout.settings, {}))
+        config_existed = layout.config.exists()
+        protected_before = protected_snapshot(layout, list(targets.values()) + list(changes))
+    batch, manifest = create_backup(layout, targets, changes, old_timezone, reinstall=reinstall)
     try:
         if confirmed is not None:
             under, active = process_state()
             if under or active or confirmed != fingerprints(confirmed):
                 raise RuntimeError("备份期间进程或文件发生变化，停止")
+        if reinstall and targets != {
+            k: p for k, p in layout.reinstall_candidates().items() if p.exists()
+        }:
+            raise RuntimeError("备份期间发现新数据，停止")
         for move in manifest["moves"]:
             p = targets[move["id"]]
             guard(p, layout.home)
@@ -540,12 +688,20 @@ def execute(layout, targets, changes, set_taipei, old_timezone, confirmed=None):
             if r.returncode or timezone() != "Taipei Standard Time":
                 raise RuntimeError("时区修改失败，可能缺少系统权限；不自动提权")
             manifest["timezone_changed"] = True
-        if telemetry(read_json(layout.settings, {})) != settings_before:
-            raise RuntimeError("遥测设置变化，停止")
-        if config_existed and not layout.config.is_dir():
-            raise RuntimeError("受保护配置根目录丢失，停止")
-        if protected_snapshot(layout, list(targets.values()) + list(changes)) != protected_before:
-            raise RuntimeError("受保护数据变化，停止")
+        if reinstall:
+            require_idle()
+            if any(p.exists() for p in layout.reinstall_candidates().values()):
+                raise RuntimeError("原位置又出现了数据，请重新预览")
+            for move in manifest["moves"]:
+                if snapshot(batch / move["stored"]) != move["before"]:
+                    raise RuntimeError("移出后内容不一致，保留备份并停止")
+        else:
+            if telemetry(read_json(layout.settings, {})) != settings_before:
+                raise RuntimeError("遥测设置变化，停止")
+            if config_existed and not layout.config.is_dir():
+                raise RuntimeError("受保护配置根目录丢失，停止")
+            if protected_snapshot(layout, list(targets.values()) + list(changes)) != protected_before:
+                raise RuntimeError("受保护数据变化，停止")
         manifest["state"] = "complete"
         write_json(batch / "manifest.json", manifest)
     except (OSError, RuntimeError, ValueError, TypeError, KeyboardInterrupt, subprocess.SubprocessError):
@@ -568,8 +724,17 @@ def prepare_restore(layout, batch):
         or manifest.get("state") not in ("complete", "partial", "backed-up", "restoring")
     ):
         raise ValueError("批次不存在、版本不支持或已恢复")
-    allowed = layout.candidates()
-    json_allowed = layout.json_targets()
+    reinstall = manifest.get("mode") == "reinstall"
+    if reinstall and (manifest.get("changes") or manifest.get("timezone_changed")):
+        raise ValueError("重装备份不应包含单项修改，停止")
+    allowed = layout.reinstall_candidates() if reinstall else layout.candidates()
+    if reinstall:
+        if manifest.get("profile") != [str(layout.config), str(layout.storage)]:
+            raise ValueError("当前用户配置与备份时不同，停止恢复")
+        original_keys = {item["id"] for item in manifest["moves"]}
+        if any(p.exists() and key not in original_keys for key, p in allowed.items()):
+            raise ValueError("发现备份时不存在的新安装数据，避免新旧数据混用，停止恢复")
+    json_allowed = [] if reinstall else layout.json_targets()
     planned = []
     for item in manifest.get("moves", []):
         p = allowed.get(item["id"])
@@ -708,6 +873,15 @@ SCOPE_GROUPS = ("cli-cache", "cli-logs", "desktop-cache", "desktop-logs")
 
 
 def group(key):
+    if key.startswith("reset-desktop-"):
+        return "desktop-profile"
+    if key.startswith("reset-"):
+        return {
+            "reset-cli": "cli-profile",
+            "reset-identity": "cli-identity",
+            "reset-legacy": "cli-identity",
+            "reset-credentials": "credentials",
+        }.get(key, "cli-cache")
     if key == "cli-credentials":
         return "credentials"
     if key.startswith("desktop-"):
@@ -776,9 +950,110 @@ def plan_id(public, private):
     return hashlib.sha256(data.encode("ascii")).hexdigest()
 
 
+def reinstall_preview(layout, under, active, old):
+    allowed = layout.reinstall_candidates()
+    targets = {k: p for k, p in allowed.items() if p.exists()}
+    before = fingerprints(targets.values())
+    moves = []
+    for k, p in targets.items():
+        tree = before[p]
+        if tree is None:
+            raise ValueError("预览期间目录变化，请重新预览")
+        if any(
+            filename.lower().split("/")[-1] == ".git"
+            and not (
+                k == "reset-cli"
+                and filename.lower().startswith(("plugins/marketplaces/", "plugins/cache/"))
+            )
+            for filename in tree
+        ):
+            raise ValueError("配置目录内含 Git 仓库，先独立保管该仓库再重试")
+        moves.append({"group": group(k), "path": str(p), **measure(p, tree)})
+    inventory = before.get(layout.config, {})
+    top = {name.split("/", 1)[0] for name in inventory}
+    ids = []
+    for p in layout.identities:
+        if p.is_file():
+            try:
+                record = read_json(p)
+                fields = {key: key in record for key in ("userID", "machineID")}
+            except (TypeError, ValueError):
+                fields = {"unreadable_json": True}
+            ids.append({"path": str(p), **fields})
+    report = {
+        "config": str(layout.config),
+        "process_count": len(active),
+        "inside_claude": under,
+        "timezone": old,
+        "identity": ids,
+        "profile_override": layout.config != layout.home / ".claude",
+        "storage": str(layout.storage),
+        "history_exists": "history.jsonl" in top,
+        "credential_file": ".credentials.json" in top or "reset-credentials" in targets,
+        "internal_backups": sum(x.startswith("backups/.claude.json.backup.") for x in inventory),
+        "included": sorted(
+            top.intersection(
+                {
+                    "sessions",
+                    "projects",
+                    "file-history",
+                    "history.jsonl",
+                    "skills",
+                    "agents",
+                    "plugins",
+                    "hooks",
+                    "commands",
+                    "settings.json",
+                    "settings.local.json",
+                    "CLAUDE.md",
+                    "backups",
+                    "mcp-servers",
+                    "usage-data",
+                    "debug",
+                    "tasks",
+                    "scheduled-tasks",
+                    "plans",
+                }
+            )
+        ),
+    }
+    report["desktop_workspaces"] = sorted(
+        {
+            part
+            for p, tree in before.items()
+            if p != layout.config
+            for part in ("scratch-workspaces", "local-agent-mode-sessions", "vm_bundles")
+            if part in tree or p.name == part
+        }
+    )
+    view = {
+        "operation": "reinstall",
+        "scope": ["reinstall"],
+        "audit": report,
+        "backup_root": str(layout.batches),
+        "move": moves,
+        "summary": move_summary(moves),
+        "edit": [],
+        "timezone_to": None,
+        "backup_bytes": sum(item["bytes"] for item in moves),
+        "outside_scope": [
+            "project_files",
+            "cloud_history",
+            "browser",
+            "environment",
+            "other_profiles",
+            "installed_programs",
+            "existing_backups",
+        ],
+    }
+    if targets:
+        previous = sorted(p.name for p in layout.batches.glob("batch-*"))
+        view["plan_id"] = plan_id(view, [previous, {str(p): v for p, v in before.items()}])
+    return view, targets, {}, False, before
+
+
 def cleanup_preview(layout, args, report, existing):
-    extra = args.rotate or args.credentials or args.simple or args.taipei
-    scopes = set(args.scope or (() if extra else SCOPE_GROUPS))
+    scopes = set(args.scope or ())
     targets = {
         k: p
         for k, p in existing.items()
@@ -837,6 +1112,7 @@ def cleanup_preview(layout, args, report, existing):
 def restore_preview(batch, manifest, planned, json_restore, restore_zone):
     view = {
         "operation": "restore",
+        "mode": manifest.get("mode", "maintenance"),
         "batch": str(batch),
         "state": manifest["state"],
         "move": [
@@ -870,6 +1146,7 @@ def batches(layout):
                     {
                         "batch": str(path),
                         "state": data["state"],
+                        "mode": data.get("mode", "maintenance"),
                         "moves": len(data["moves"]),
                         "edits": len(data["changes"]),
                         "timezone_changed": bool(data.get("timezone_changed")),
@@ -885,6 +1162,7 @@ def emit(value):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     modes = ap.add_mutually_exclusive_group()
+    modes.add_argument("--reinstall", action="store_true")
     modes.add_argument("--audit", action="store_true")
     modes.add_argument("--list-batches", action="store_true")
     modes.add_argument("--restore", metavar="BATCH")
@@ -900,10 +1178,10 @@ def main(argv=None):
             raise ValueError("需要 Python 3.10 或更高版本")
         if not is_windows():
             raise ValueError("需要原生 Windows 环境，当前环境未执行任何修改")
-        if (args.audit or args.list_batches or args.restore is not None) and (
+        if (args.reinstall or args.audit or args.list_batches or args.restore is not None) and (
             args.scope or args.rotate or args.credentials or args.simple or args.taipei
         ):
-            raise ValueError("只读检查、列批次、恢复均不能附带清理选项")
+            raise ValueError("重装、只读检查、列批次、恢复均不能附带其他选项")
         applying = args.apply is not None
         if applying and (args.audit or args.list_batches or len(args.apply) != 64):
             raise ValueError("缺少相符的清单，请重新预览")
@@ -918,6 +1196,11 @@ def main(argv=None):
             if not args.restore.strip():
                 raise ValueError("请指定要恢复的批次")
             view = restore_preview(*prepare_restore(layout, args.restore))
+        elif not (
+            args.scope or args.rotate or args.credentials or args.simple or args.taipei or args.audit
+        ):
+            view, targets, changes, zone, before = reinstall_preview(layout, under, active, timezone())
+            report = view["audit"]
         else:
             existing = {k: p for k, p in layout.candidates().items() if p.exists()}
             report = audit(layout, under, active, timezone())
@@ -954,10 +1237,19 @@ def main(argv=None):
             require_idle()
             if zone and timezone() != report["timezone"]:
                 raise ValueError("时区已变化，请重新预览")
-            batch = execute(layout, targets, changes, zone, report["timezone"], before)
+            batch = execute(
+                layout,
+                targets,
+                changes,
+                zone,
+                report["timezone"],
+                before,
+                reinstall=view["operation"] == "reinstall",
+            )
             emit(
                 {
                     "status": "complete",
+                    "operation": view["operation"],
                     "batch": str(batch),
                     "moved": len(targets),
                     "edited": len(changes),

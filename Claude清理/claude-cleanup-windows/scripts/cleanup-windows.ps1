@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [switch]$Audit, [switch]$ListBatches, [string]$Restore,
+    [switch]$Reinstall, [switch]$Audit, [switch]$ListBatches, [string]$Restore,
     [ValidateSet('cli-cache','cli-logs','desktop-cache','desktop-logs')][string[]]$Scope,
     [switch]$Rotate, [switch]$Credentials, [switch]$Taipei,
     [ValidateSet('on','off')][string]$Simple,
@@ -22,6 +22,7 @@ if (-not $runner) { throw 'Python 3.10+ is required. Install it from python.org 
 if ($LASTEXITCODE -ne 0) { throw 'Python 3.10+ is required.' }
 $scriptPath = Join-Path $PSScriptRoot 'cleanup_windows.py'
 $scriptArgs = @()
+if ($Reinstall) { $scriptArgs += '--reinstall' }
 if ($Audit) { $scriptArgs += '--audit' }
 if ($ListBatches) { $scriptArgs += '--list-batches' }
 if ($PSBoundParameters.ContainsKey('Restore')) {

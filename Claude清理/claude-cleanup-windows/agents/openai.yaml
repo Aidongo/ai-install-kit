@@ -1,4 +1,4 @@
 interface:
-  display_name: "Claude Windows 清理"
-  short_description: "在对话中预览并确认 Windows 上的 Claude 清理或恢复操作"
-  default_prompt: "使用 $claude-cleanup-windows 列出将处理的数据、动作和影响，等我在对话框确认后再执行。"
+  display_name: "Claude Windows 重装清理"
+  short_description: "预览 Windows 上的 Claude 旧配置、会话与登录，在对话中确认后备份移出"
+  default_prompt: "使用 $claude-cleanup-windows 先列出重装前要移出的本地数据、影响和备份位置，等我在对话中确认再执行。"

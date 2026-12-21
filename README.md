@@ -13,7 +13,7 @@ Clash Verge 网络配置与 Claude 本机清理的安装流程和配套文件。
 | [ai-install-kit.zip](https://github.com/Aidongo/ai-install-kit/releases/latest/download/ai-install-kit.zip) | 完整教程包：环境配置流程 + 白名单脚本 + Claude 清理 Skill |
 | [clash-whitelist.js](https://github.com/Aidongo/ai-install-kit/releases/latest/download/clash-whitelist.js) | 白名单脚本（1.3） |
 | [claude-cleanup.zip](https://github.com/Aidongo/ai-install-kit/releases/latest/download/claude-cleanup.zip) | Claude 清理 Skill，Mac（第 3 章） |
-| [claude-cleanup-windows.zip](https://github.com/Aidongo/ai-install-kit/releases/latest/download/claude-cleanup-windows.zip) | Claude 清理 Skill，Windows 对话确认版（第 3 章） |
+| [claude-cleanup-windows.zip](https://github.com/Aidongo/ai-install-kit/releases/latest/download/claude-cleanup-windows.zip) | Claude 清理 Skill，Windows 重装清理版（第 3 章） |
 
 历史版本见 [Releases](https://github.com/Aidongo/ai-install-kit/releases)，每个版本附 `SHA256SUMS.txt`。
 
@@ -116,20 +116,20 @@ Clash Verge 网络配置与 Claude 本机清理的安装流程和配套文件。
 
 ### 第 3 章 Claude 环境清理
 
-从未安装 Claude Code 和 Claude Desktop 的电脑可以跳过本章。
+从未装过 Claude Code 和 Claude Desktop 的电脑可跳过本章。**Windows 用户请提前保存工作区文件，完整重置后本地历史、设置和登录将不再可用。**
 
 1. 保存工作，正常退出 Claude Code 和 Claude Desktop。
 2. Mac 用 [claude-cleanup.zip](https://github.com/Aidongo/ai-install-kit/releases/latest/download/claude-cleanup.zip)，Windows 用 [claude-cleanup-windows.zip](https://github.com/Aidongo/ai-install-kit/releases/latest/download/claude-cleanup-windows.zip)。把对应的 ZIP 拖进 Codex 对话框，发送下面这段话。
 
-> 请解压这个 Skill，按 SKILL.md 先做只读检查。用表格列出发现了什么、准备怎么处理、会有什么影响、哪些数据会保留。只预览缓存和日志，先别改动。Windows 上等我在这个对话里确认后再备份、执行，并告诉我结果和恢复方法。
+> 请解压这个 Skill，按 SKILL.md 先只读预览。Windows 按重装前完整重置处理，列出旧登录、身份文件、历史、记忆、设置、Skills 和桌面工作区的实际范围、影响与备份位置。等我在本对话确认后，再备份、校验、移出并报告结果。Mac 按 Mac 版流程预览。
 
-3. **Windows** 在对话里核对清单，回复「按清单执行」「只清桌面端缓存」或「取消」。调整范围后，等 Codex 列出新清单再确认。
+3. **Windows** 在对话里核对清单，回复「按清单重置」「改为只清缓存」或「取消」。变更范围后需要重新确认。
 4. **Mac** 按 Mac 版 Skill 的提示核对最终清单，在终端输入 `CONFIRM`。
-5. 清理后记下备份位置。Windows 需要撤销时，在原对话中说「恢复刚才那次清理」，核对批次和内容后回复「按清单恢复」。遇到同名新文件时先停下，避免覆盖。
+5. 记下备份位置。如需撤销 Windows 重置，先在同一对话说「恢复刚才那次清理」，核对批次后回复「按清单恢复」。如果已生成新配置，脚本会停止，避免覆盖或混用数据。
 
-Windows 会先备份并校验 Claude Code 配置、身份文件及本次其他目标，再把选中的缓存和日志移入本机隔离目录。备份与隔离会占用磁盘，备份可能含有登录凭据，请勿转发。
+Windows 重装会把当前配置中的旧登录、身份文件（含 machineID 和 userID）、本地历史与记忆、设置、Skills、插件、MCP 和已识别的桌面数据一并移出。请先另存 Cowork 和临时工作区的重要文件，之后需要重新登录。
 
-默认保留聊天、项目、Skills、插件、MCP 和登录状态。更换本地标识、移走登录凭据、修改精简模式或系统时区都要单独提出，并在清单里核对。
+本机仍保留可恢复的备份和隔离副本，可能含聊天与凭据，请勿分享。脚本不卸载应用，不改系统时区，不处理浏览器、外部项目、其他用户或云端数据。重新登录或打开原项目后，仍可能看到旧内容。
 
 Windows 需要 Python 3.10 或更高版本。若 Codex 提示缺少 Python，可从 [python.org](https://www.python.org/downloads/) 安装。Mac 按系统提示安装命令行开发者工具。
 
